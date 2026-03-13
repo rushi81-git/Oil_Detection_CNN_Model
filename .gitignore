@@ -1,0 +1,36 @@
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Virtual environment
+venv/
+.env/
+
+# Dataset and training data
+dataset/
+*.zip
+*.tar
+*.gz
+
+# Logs
+logs/
+*.log
+
+# Results
+results/
+
+# Model weights
+weights/
+*.pt
+*.pth
+*.h5
+
+# System files
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/

@@ -1,0 +1,988 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SamudraManthan | OS v2.0</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;900&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+    <style>
+        /* ── SHARED DESIGN TOKENS ── */
+        :root {
+            --deep:       #020d1a;
+            --glass:      rgba(4, 22, 44, 0.78);
+            --border:     rgba(0, 220, 255, 0.18);
+            --border-hot: rgba(0, 220, 255, 0.48);
+            --cyan:       #00dcff;
+            --purple:     #bf7fff;
+            --red:        #ff2756;
+            --green:      #00e676;
+            --text:       #d0eeff;
+            --dim:        rgba(160, 210, 240, 0.45);
+            --font-head:  'Orbitron', monospace;
+            --font-data:  'Share Tech Mono', monospace;
+            /* keep originals for sensor inline styles */
+            --neon-blue:   #00dcff;
+            --neon-purple: #bf7fff;
+            --neon-red:    #ff2756;
+            --neon-green:  #00e676;
+        }
+
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            font-family: var(--font-data);
+            background: var(--deep);
+            color: var(--text);
+            overflow-x: hidden;
+            min-height: 100vh;
+        }
+
+        /* ── ANIMATED BACKGROUND ── */
+        body::before {
+            content: '';
+            position: fixed; inset: 0; z-index: 0; pointer-events: none;
+            background:
+                radial-gradient(ellipse 80% 60% at 50% 110%, rgba(0,100,140,0.18) 0%, transparent 70%),
+                radial-gradient(ellipse 40% 40% at 80% 20%, rgba(0,60,100,0.12) 0%, transparent 60%);
+        }
+        .sonar-bg {
+            position: fixed; top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 0; pointer-events: none;
+        }
+        .sonar-ring {
+            position: absolute; border-radius: 50%;
+            border: 1px solid rgba(0,220,255,0.05);
+            transform: translate(-50%,-50%);
+            top: 0; left: 0;
+            animation: sonarPulse 9s ease-out infinite;
+        }
+        .sonar-ring:nth-child(1) { width:400px;  height:400px;  animation-delay:0s; }
+        .sonar-ring:nth-child(2) { width:800px;  height:800px;  animation-delay:3s; }
+        .sonar-ring:nth-child(3) { width:1200px; height:1200px; animation-delay:6s; }
+        @keyframes sonarPulse { 0%{opacity:.7} 100%{opacity:0} }
+
+        .scan-line {
+            position: fixed; left:0; right:0; height:1px; z-index:1; pointer-events:none;
+            background: linear-gradient(90deg, transparent, var(--cyan), transparent);
+            animation: scanMove 7s linear infinite; opacity:.1;
+        }
+        @keyframes scanMove { from{top:-1px} to{top:100vh} }
+
+        /* ── SIDEBAR ── */
+        .sidebar {
+            position: fixed; left:0; top:0; bottom:0; width:72px;
+            background: rgba(2,10,20,0.92);
+            backdrop-filter: blur(20px);
+            border-right: 1px solid var(--border);
+            display: flex; flex-direction: column; align-items: center;
+            padding-top: 18px;
+            z-index: 1000;
+        }
+        .sidebar-logo {
+            width:42px; height:42px;
+            border: 1.5px solid var(--cyan); border-radius:10px;
+            display:flex; align-items:center; justify-content:center;
+            color: var(--cyan); font-size:1.1rem;
+            margin-bottom:22px;
+            box-shadow: 0 0 18px rgba(0,220,255,0.25);
+            animation: iconPulse 3.5s infinite;
+        }
+        @keyframes iconPulse {
+            0%,100%{ box-shadow:0 0 18px rgba(0,220,255,0.2); }
+            50%    { box-shadow:0 0 30px rgba(0,220,255,0.45); }
+        }
+        .nav-icon {
+            width:46px; height:46px; margin-bottom:8px;
+            display:flex; align-items:center; justify-content:center;
+            border-radius:12px; color:var(--dim);
+            font-size:1.1rem; transition:0.25s ease;
+            cursor:pointer; border:1px solid transparent;
+        }
+        .nav-icon:hover {
+            color:var(--cyan); border-color:var(--border);
+            background:rgba(0,220,255,0.06);
+        }
+        .nav-icon.active {
+            background:rgba(0,220,255,0.12); color:var(--cyan);
+            border-color:var(--border-hot);
+            box-shadow:0 0 15px rgba(0,220,255,0.2);
+        }
+        .nav-icon.power { color:var(--red); }
+        .nav-icon.power:hover { background:rgba(255,39,86,0.1); border-color:var(--red); }
+
+        /* ── MAIN ── */
+        .main-content { margin-left:72px; padding:22px 26px; position:relative; z-index:2; }
+
+        .header-section {
+            display:flex; justify-content:space-between; align-items:center;
+            margin-bottom:22px; padding-bottom:16px;
+            border-bottom:1px solid var(--border);
+        }
+        .header-title {
+            font-family: var(--font-head);
+            font-size:1.25rem; font-weight:900; letter-spacing:4px;
+            color:var(--cyan); text-shadow:0 0 28px rgba(0,220,255,0.4);
+            margin-bottom:5px;
+        }
+        .header-sub {
+            font-size:0.68rem; color:var(--dim); letter-spacing:2px;
+        }
+        .header-sub span { color:var(--cyan); }
+
+        /* Toggle */
+
+        /* ── DASHBOARD GRID ── */
+        .dashboard-grid {
+            display:grid; grid-template-columns:repeat(12, 1fr); gap:18px;
+        }
+        .glass-panel {
+            background:var(--glass); backdrop-filter:blur(14px);
+            border:1px solid var(--border); border-radius:18px;
+            padding:20px; box-shadow:0 8px 32px rgba(0,0,0,0.4);
+            position:relative; overflow:hidden;
+        }
+        .glass-panel::before {
+            content:''; position:absolute; inset:0;
+            background:linear-gradient(135deg,rgba(0,220,255,0.03) 0%,transparent 60%);
+            pointer-events:none;
+        }
+
+        /* ── SENSORS (identical structure to original) ── */
+        .sensor-container {
+            grid-column:span 3;
+            display:flex; flex-direction:column; gap:15px;
+            background:var(--glass); backdrop-filter:blur(14px);
+            border:1px solid var(--border); border-radius:18px;
+            padding:20px; box-shadow:0 8px 32px rgba(0,0,0,0.4);
+        }
+        .sensor-item {
+            display:flex; justify-content:space-between; align-items:center;
+            padding:15px; border-radius:14px;
+            background:rgba(0,220,255,0.03);
+            border-left:4px solid var(--neon-blue);
+            transition:0.25s;
+        }
+        .sensor-item:hover { background:rgba(0,220,255,0.06); }
+        .sensor-item span:first-child {
+            font-size:0.65rem; letter-spacing:2px;
+            font-family:var(--font-head); color:var(--dim);
+        }
+        .sensor-val {
+            font-size:1.5rem; font-weight:800;
+            color:var(--neon-blue);
+            text-shadow:0 0 10px var(--neon-blue);
+            font-family:var(--font-data);
+        }
+
+        /* ── MAP & CAMERA ── */
+        .map-panel    { grid-column:span 5; }
+        .camera-panel { grid-column:span 4; }
+        #map {
+            height:320px; border-radius:12px;
+            filter:invert(90%) hue-rotate(180deg) brightness(95%) contrast(90%);
+        }
+        .cam-feed { width:100%; height:320px; border-radius:12px; object-fit:cover; }
+
+        /* ── THRUSTER HUD ── */
+        .thruster-panel {
+            grid-column:span 12;
+            display:flex; justify-content:space-around; align-items:center; padding:36px 0;
+        }
+        .thruster-unit { display:flex; flex-direction:column; align-items:center; gap:24px; }
+
+        /* Outer decorative ring wrapper — does NOT clip */
+        .hud-ring {
+            position:relative; width:190px; height:190px;
+            border-radius:50%;
+            display:flex; align-items:center; justify-content:center;
+        }
+        /* SVG arc ring drawn behind */
+        .hud-ring svg.ring-svg {
+            position:absolute; inset:0; width:100%; height:100%;
+        }
+        /* Inner circle — clips the fill */
+        .hud-circle {
+            position:relative; width:150px; height:150px;
+            border-radius:50%;
+            overflow:hidden;                          /* KEY: clips fill inside */
+            display:flex; flex-direction:column; align-items:center; justify-content:center;
+            background: radial-gradient(circle at 50% 60%, rgba(0,220,255,0.07) 0%, rgba(2,13,26,0.9) 70%);
+            border: 1.5px solid rgba(0,220,255,0.2);
+            box-shadow: 0 0 30px rgba(0,220,255,0.08), inset 0 0 20px rgba(0,0,0,0.5);
+            z-index:1;
+        }
+        .hud-circle.purple {
+            background: radial-gradient(circle at 50% 60%, rgba(168,85,247,0.09) 0%, rgba(2,13,26,0.9) 70%);
+            border-color: rgba(168,85,247,0.25);
+            box-shadow: 0 0 30px rgba(168,85,247,0.08), inset 0 0 20px rgba(0,0,0,0.5);
+        }
+        /* The fill — rises from bottom, clipped by parent overflow:hidden */
+        .hud-fill {
+            position:absolute; bottom:0; left:0; right:0;
+            height:0%;
+            background: linear-gradient(to top,
+                rgba(0,220,255,0.55) 0%,
+                rgba(0,220,255,0.25) 60%,
+                transparent 100%);
+            transition: height 0.4s cubic-bezier(0.4,0,0.2,1);
+            border-radius:0;          /* rectangular inside the clipped circle */
+        }
+        .hud-fill.purple {
+            background: linear-gradient(to top,
+                rgba(168,85,247,0.55) 0%,
+                rgba(168,85,247,0.25) 60%,
+                transparent 100%);
+        }
+        .hud-val {
+            font-size:2.4rem; font-weight:900; z-index:2;
+            font-family:var(--font-data);
+            color:#fff;
+            text-shadow: 0 0 20px rgba(0,220,255,0.8);
+        }
+        .hud-circle.purple .hud-val { text-shadow: 0 0 20px rgba(168,85,247,0.8); }
+        .hud-label {
+            font-size:0.6rem; letter-spacing:2.5px; text-transform:uppercase;
+            opacity:0.65; z-index:2; font-family:var(--font-head);
+            margin-bottom:4px;
+        }
+        /* Slider */
+        .slider-control {
+            width:220px; height:6px; appearance:none;
+            background:rgba(0,220,255,0.1); border-radius:10px;
+            outline:none; border:1px solid rgba(0,220,255,0.2);
+            cursor:pointer;
+        }
+        .slider-control::-webkit-slider-thumb {
+            appearance:none; width:22px; height:22px;
+            background: radial-gradient(circle, #00dcff 0%, #0088aa 100%);
+            border-radius:50%; cursor:pointer;
+            box-shadow:0 0 14px rgba(0,220,255,0.9);
+            border:2px solid rgba(255,255,255,0.15);
+        }
+        .slider-control.purple::-webkit-slider-thumb {
+            background: radial-gradient(circle, #bf7fff 0%, #7030a0 100%);
+            box-shadow:0 0 14px rgba(168,85,247,0.9);
+        }
+
+        /* ── ALERT ── */
+        .alert-toast {
+            position:fixed; top:20px; right:20px;
+            padding:14px 28px; border-radius:10px;
+            font-family:var(--font-head); font-size:0.72rem; letter-spacing:1.5px;
+            font-weight:bold; z-index:2000; display:none;
+            animation:slideIn 0.5s ease-out;
+            backdrop-filter:blur(12px);
+        }
+        .alert-oil {
+            background:rgba(255,39,86,0.15); color:var(--red);
+            border:1px solid var(--red); box-shadow:0 0 24px rgba(255,39,86,0.3);
+        }
+        @keyframes slideIn { from{transform:translateX(100%)} to{transform:translateX(0)} }
+
+        /* ── VIEW SYSTEM ── */
+        .view { display:none; }
+        .view.active { display:block; animation:viewIn 0.3s ease both; }
+        #view-dashboard.active { display:block; }
+        #view-camera.active, #view-map.active { display:flex; flex-direction:column; }
+        @keyframes viewIn { from{opacity:0;transform:translateX(14px)} to{opacity:1;transform:translateX(0)} }
+
+        /* ── CAMERA FULLSCREEN VIEW ── */
+        .view-header {
+            display:flex; align-items:center; gap:14px;
+            padding-bottom:16px; margin-bottom:16px;
+            border-bottom:1px solid var(--border);
+        }
+        .view-title {
+            font-family:var(--font-head); font-size:0.78rem;
+            letter-spacing:3px; color:var(--cyan);
+        }
+        .rec-badge {
+            display:flex; align-items:center; gap:6px;
+            background:rgba(255,39,86,0.12); border:1px solid var(--red);
+            border-radius:20px; padding:4px 12px;
+            font-family:var(--font-head); font-size:0.58rem;
+            letter-spacing:2px; color:var(--red);
+        }
+        .rec-dot {
+            width:7px; height:7px; border-radius:50%;
+            background:var(--red); box-shadow:0 0 8px var(--red);
+            animation:recBlink 1s infinite;
+        }
+        @keyframes recBlink { 0%,100%{opacity:1} 50%{opacity:0.2} }
+        .cam-fullscreen-wrap {
+            flex:1; position:relative; border-radius:16px; overflow:hidden;
+            border:1px solid var(--border); background:#000;
+            min-height: calc(100vh - 180px);
+        }
+        .cam-fullscreen-wrap img { width:100%; height:100%; object-fit:cover; display:block; }
+        /* Corner HUD brackets */
+        .cam-corner {
+            position:absolute; width:28px; height:28px;
+            border-color:var(--cyan); border-style:solid; opacity:0.7;
+        }
+        .cam-corner.tl { top:16px;    left:16px;  border-width:2px 0 0 2px; }
+        .cam-corner.tr { top:16px;    right:16px; border-width:2px 2px 0 0; }
+        .cam-corner.bl { bottom:16px; left:16px;  border-width:0 0 2px 2px; }
+        .cam-corner.br { bottom:16px; right:16px; border-width:0 2px 2px 0; }
+        .cam-status-bar {
+            position:absolute; bottom:0; left:0; right:0;
+            padding:14px 20px;
+            display:flex; justify-content:space-between; align-items:center;
+            font-size:0.68rem; letter-spacing:1.5px;
+            color:rgba(160,210,240,0.75); font-family:var(--font-data);
+            background:linear-gradient(to top, rgba(2,13,26,0.8), transparent);
+        }
+
+        /* ── MAP FULLSCREEN VIEW ── */
+        .map-coords { margin-left:auto; font-size:0.7rem; color:var(--dim); letter-spacing:1.5px; }
+        .map-coords span { color:var(--cyan); }
+        #map-fullscreen {
+            flex:1; border-radius:16px; border:1px solid var(--border);
+            filter:invert(90%) hue-rotate(180deg) brightness(95%) contrast(90%);
+            min-height: calc(100vh - 180px);
+        }
+
+        @media (max-width: 1024px) {
+            .sensor-container, .map-panel, .camera-panel { grid-column:span 12; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="sonar-bg">
+    <div class="sonar-ring"></div>
+    <div class="sonar-ring"></div>
+    <div class="sonar-ring"></div>
+</div>
+<div class="scan-line"></div>
+
+<!-- SIDEBAR -->
+<aside class="sidebar">
+    <div class="sidebar-logo"><i class="fas fa-water"></i></div>
+    <div class="nav-icon active" data-view="dashboard" title="Dashboard"><i class="fas fa-th-large"></i></div>
+    <div class="nav-icon"        data-view="camera"    title="Camera Feed"><i class="fas fa-video"></i></div>
+    <div class="nav-icon"        data-view="map"       title="Live Map"><i class="fas fa-map-marked-alt"></i></div>
+    <div class="nav-icon power"  id="powerBtn" style="margin-top:auto;margin-bottom:20px;" title="Power Off">
+        <i class="fas fa-power-off"></i>
+    </div>
+</aside>
+
+<div class="alert-toast alert-oil" id="oilToast">⚠️ CRITICAL: OIL SPILL DETECTED</div>
+
+<main class="main-content">
+    <header class="header-section">
+        <div>
+            <div class="header-title">NAV-X COMMAND</div>
+            <div class="header-sub">VESSEL ID: <span>{{ bid }}</span> &nbsp;//&nbsp; STATUS: <span>ONLINE</span></div>
+        </div>
+
+    </header>
+
+    <!-- ══ VIEW: DASHBOARD ══ -->
+    <div class="view active" id="view-dashboard">
+        <div class="dashboard-grid">
+
+            <!-- SENSORS — exact same structure as original -->
+            <div class="sensor-container">
+                <div class="sensor-item">
+                    <span>TURBIDITY</span>
+                    <span class="sensor-val" id="turbidity">0.0</span>
+                </div>
+                <div class="sensor-item" style="border-left-color: var(--neon-purple);">
+                    <span>OBJECTS</span>
+                    <span class="sensor-val" id="ir" style="color: var(--neon-purple);">---</span>
+                </div>
+                <div class="sensor-item" style="border-left-color: var(--neon-green);">
+                    <span>TEMP</span>
+                    <span class="sensor-val" id="temp" style="color: var(--neon-green);">00</span>
+                </div>
+            </div>
+
+            <!-- MAP -->
+            <div class="glass-panel map-panel">
+                <div id="map"></div>
+            </div>
+
+            <!-- CAMERA + DETECTION OVERLAY -->
+            <div class="glass-panel camera-panel" style="padding:0;overflow:hidden;position:relative;">
+                <div style="position:relative;width:100%;height:100%;">
+                    <img id="camFeedDash" src="/video_feed" class="cam-feed"
+                         style="width:100%;height:100%;object-fit:cover;display:block;"
+                         onerror="setTimeout(()=>{this.src='/video_feed?t='+Date.now();},2000)">
+                    <canvas id="detectionCanvas"
+                        style="position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;"></canvas>
+                    <div id="camStatusBadge"
+                        style="position:absolute;top:8px;left:8px;font-family:'Share Tech Mono',monospace;
+                               font-size:0.65rem;color:#00dcff;letter-spacing:1.5px;
+                               background:rgba(2,13,26,0.7);padding:3px 8px;border-radius:4px;">
+                        CONNECTING...
+                    </div>
+                    <div id="targetCountBadge"
+                        style="position:absolute;top:8px;right:8px;font-family:'Share Tech Mono',monospace;
+                               font-size:0.65rem;color:#00e676;letter-spacing:1.5px;
+                               background:rgba(2,13,26,0.7);padding:3px 8px;border-radius:4px;">
+                        0 TARGETS
+                    </div>
+                </div>
+            </div>
+
+            <!-- THRUSTERS -->
+            <div class="glass-panel thruster-panel">
+
+                <!-- AUTOPILOT TOGGLE ROW -->
+                <div style="grid-column:1/-1;display:flex;align-items:center;justify-content:center;
+                            gap:16px;padding-bottom:10px;border-bottom:1px solid rgba(0,220,255,0.12);margin-bottom:4px;">
+                    <span style="font-family:'Orbitron',monospace;font-size:0.6rem;letter-spacing:2px;color:rgba(160,210,240,0.5);">
+                        AUTOPILOT
+                    </span>
+                    <label style="position:relative;display:inline-block;width:46px;height:24px;cursor:pointer;">
+                        <input type="checkbox" id="autopilotToggle" style="opacity:0;width:0;height:0;">
+                        <span id="toggleTrack" style="position:absolute;inset:0;background:rgba(0,220,255,0.1);
+                            border:1px solid rgba(0,220,255,0.3);border-radius:12px;transition:0.3s;">
+                            <span id="toggleThumb" style="position:absolute;top:3px;left:3px;width:16px;height:16px;
+                                background:#6b7280;border-radius:50%;transition:0.3s;"></span>
+                        </span>
+                    </label>
+                    <span id="autopilotLabel"
+                        style="font-family:'Orbitron',monospace;font-size:0.6rem;letter-spacing:2px;color:#6b7280;
+                               min-width:90px;">MANUAL</span>
+                    <!-- Zone pill -->
+                    <span id="zonePill"
+                        style="font-family:'Share Tech Mono',monospace;font-size:0.62rem;padding:2px 10px;
+                               border-radius:20px;background:rgba(107,114,128,0.2);border:1px solid #6b7280;
+                               color:#6b7280;letter-spacing:1px;transition:0.3s;">
+                        IDLE
+                    </span>
+                </div>
+
+                <!-- PORT THRUSTER -->
+                <div class="thruster-unit">
+                    <div class="hud-ring">
+                        <!-- Decorative SVG arc ring -->
+                        <svg class="ring-svg" viewBox="0 0 190 190" fill="none" xmlns="http://www.w3.org/2000/svg">
+                            <circle cx="95" cy="95" r="90" stroke="rgba(0,220,255,0.12)" stroke-width="6"/>
+                            <circle cx="95" cy="95" r="90" stroke="rgba(0,220,255,0.5)" stroke-width="2"
+                                stroke-dasharray="20 8" stroke-linecap="round"
+                                transform="rotate(-90 95 95)"/>
+                        </svg>
+                        <div class="hud-circle">
+                            <div class="hud-fill" id="fill1"></div>
+                            <span class="hud-label">Port Thruster</span>
+                            <span class="hud-val" id="val1">0%</span>
+                        </div>
+                    </div>
+                    <input type="range" class="slider-control" min="0" max="100" value="0" id="s1">
+                </div>
+
+                <!-- STBD THRUSTER -->
+                <div class="thruster-unit">
+                    <div class="hud-ring">
+                        <svg class="ring-svg" viewBox="0 0 190 190" fill="none" xmlns="http://www.w3.org/2000/svg">
+                            <circle cx="95" cy="95" r="90" stroke="rgba(168,85,247,0.12)" stroke-width="6"/>
+                            <circle cx="95" cy="95" r="90" stroke="rgba(168,85,247,0.5)" stroke-width="2"
+                                stroke-dasharray="20 8" stroke-linecap="round"
+                                transform="rotate(-90 95 95)"/>
+                        </svg>
+                        <div class="hud-circle purple">
+                            <div class="hud-fill purple" id="fill2"></div>
+                            <span class="hud-label">Stbd Thruster</span>
+                            <span class="hud-val" id="val2">0%</span>
+                        </div>
+                    </div>
+                    <input type="range" class="slider-control purple" min="0" max="100" value="0" id="s2">
+                </div>
+
+            </div>
+
+        </div>
+    </div>
+
+    <!-- ══ VIEW: CAMERA FULLSCREEN ══ -->
+    <div class="view" id="view-camera">
+        <div class="view-header">
+            <div class="view-title"><i class="fas fa-video" style="margin-right:8px"></i>CAMERA FEED</div>
+            <div class="rec-badge"><div class="rec-dot"></div>LIVE</div>
+        </div>
+        <div class="cam-fullscreen-wrap" style="position:relative;">
+            <img id="camFeedFull" src="/video_feed"
+                 style="width:100%;height:100%;object-fit:cover;display:block;"
+                 onerror="setTimeout(()=>{this.src='/video_feed?t='+Date.now();},2000)">
+            <canvas id="detectionCanvasFull"
+                style="position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;"></canvas>
+            <div class="cam-corner tl"></div>
+            <div class="cam-corner tr"></div>
+            <div class="cam-corner bl"></div>
+            <div class="cam-corner br"></div>
+            <!-- Detection sidebar -->
+            <div id="detectSidebar"
+                style="position:absolute;top:60px;right:16px;width:180px;
+                       background:rgba(2,13,26,0.85);border:1px solid rgba(0,220,255,0.25);
+                       border-radius:10px;padding:12px;font-family:'Share Tech Mono',monospace;
+                       font-size:0.62rem;color:#a0d2f0;">
+                <div style="color:#00dcff;letter-spacing:2px;margin-bottom:8px;font-size:0.6rem;">
+                    ◉ DETECTION STATUS
+                </div>
+                <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+                    <span>STATE</span><span id="ds-state" style="color:#00e676;">IDLE</span>
+                </div>
+                <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+                    <span>TARGETS</span><span id="ds-targets">0</span>
+                </div>
+                <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+                    <span>PRIMARY</span><span id="ds-primary">—</span>
+                </div>
+                <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+                    <span>ZONE</span><span id="ds-zone">—</span>
+                </div>
+                <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+                    <span>CONF</span><span id="ds-conf">—</span>
+                </div>
+                <div style="border-top:1px solid rgba(0,220,255,0.15);margin:8px 0;"></div>
+                <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+                    <span>PORT</span><span id="ds-left" style="color:#00dcff;">0%</span>
+                </div>
+                <div style="display:flex;justify-content:space-between;">
+                    <span>STBD</span><span id="ds-right" style="color:#bf7fff;">0%</span>
+                </div>
+            </div>
+            <div class="cam-status-bar">
+                <span id="detStateBar">SCANNING...</span>
+                <span id="camTime">--:--:--</span>
+                <span>VESSEL {{ bid }}</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- ══ VIEW: MAP FULLSCREEN ══ -->
+    <div class="view" id="view-map">
+        <div class="view-header">
+            <div class="view-title"><i class="fas fa-map-marked-alt" style="margin-right:8px"></i>LIVE POSITION</div>
+            <div class="map-coords">LAT <span id="mapLat">—</span> &nbsp;&nbsp; LNG <span id="mapLng">—</span></div>
+        </div>
+        <div id="map-fullscreen"></div>
+    </div>
+
+</main>
+
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+<script>
+    const BOAT_ID = "{{ bid }}";
+
+    /* ── Mini map (dashboard view) ── */
+    const map = L.map('map', {zoomControl: false}).setView([0,0], 16);
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png').addTo(map);
+    const marker = L.circleMarker([0,0], { color: '#0ea5e9', radius: 10 }).addTo(map);
+
+    /* ── Full map (map view) — init lazily so it renders correctly ── */
+    let mapFull = null, markerFull = null;
+    function initFullMap() {
+        if (mapFull) return;
+        mapFull = L.map('map-fullscreen', {zoomControl: true}).setView([0,0], 15);
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png').addTo(mapFull);
+        markerFull = L.circleMarker([0,0], { color: '#0ea5e9', radius: 14, fillOpacity: 0.8 }).addTo(mapFull);
+        if (lastLat && lastLon) {
+            mapFull.setView([lastLat, lastLon], 15);
+            markerFull.setLatLng([lastLat, lastLon]);
+        }
+    }
+
+    /* ── VIEW SWITCHER ── */
+    let lastLat = 0, lastLon = 0;
+
+    document.querySelectorAll('.nav-icon[data-view]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const name = btn.dataset.view;
+            document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+            document.querySelectorAll('.nav-icon[data-view]').forEach(n => n.classList.remove('active'));
+            document.getElementById('view-' + name).classList.add('active');
+            btn.classList.add('active');
+            if (name === 'map') {
+                setTimeout(() => { initFullMap(); if(mapFull) mapFull.invalidateSize(); }, 60);
+            }
+            if (name === 'dashboard') {
+                setTimeout(() => map.invalidateSize(), 60);
+            }
+        });
+    });
+
+    /* Power button */
+    document.getElementById('powerBtn').addEventListener('click', () => {
+        if (confirm('Confirm vessel shutdown?')) window.location.href = '/shutdown/' + BOAT_ID;
+    });
+
+    // ══════════════════════════════════════════════════════════
+    //  THRUSTER CONTROL
+    // ══════════════════════════════════════════════════════════
+
+    let autopilotOn = false;
+
+    // Update the visual ring + label + slider, and send to Arduino
+    function updateThruster(motor, val) {
+        val = Math.round(Math.max(0, Math.min(100, val)));
+        document.getElementById(`fill${motor}`).style.height = val + '%';
+        document.getElementById(`val${motor}`).innerText = val + '%';
+        // Sync slider position when driven by autopilot
+        const sl = document.getElementById(`s${motor}`);
+        if (sl) sl.value = val;
+        fetch("/motor", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({ boat: BOAT_ID, left: motor===1?val:null, right: motor===2?val:null, motor, value: val })
+        }).catch(()=>{});
+    }
+
+    // Send both motors in one call (used by autopilot)
+    function sendMotors(L, R) {
+        L = Math.round(Math.max(0, Math.min(100, L)));
+        R = Math.round(Math.max(0, Math.min(100, R)));
+        // Update port ring
+        document.getElementById('fill1').style.height = L + '%';
+        document.getElementById('val1').innerText     = L + '%';
+        document.getElementById('s1').value           = L;
+        // Update stbd ring
+        document.getElementById('fill2').style.height = R + '%';
+        document.getElementById('val2').innerText     = R + '%';
+        document.getElementById('s2').value           = R;
+        fetch("/motor", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({ boat: BOAT_ID, left: L, right: R })
+        }).catch(()=>{});
+    }
+
+    // Manual slider input — only works when autopilot is OFF
+    document.getElementById('s1').oninput = (e) => { if(!autopilotOn) updateThruster(1, +e.target.value); };
+    document.getElementById('s2').oninput = (e) => { if(!autopilotOn) updateThruster(2, +e.target.value); };
+
+    // Autopilot toggle handler
+    document.getElementById('autopilotToggle').addEventListener('change', function() {
+        autopilotOn = this.checked;
+        const label  = document.getElementById('autopilotLabel');
+        const track  = document.getElementById('toggleTrack');
+        const thumb  = document.getElementById('toggleThumb');
+        const s1     = document.getElementById('s1');
+        const s2     = document.getElementById('s2');
+        if (autopilotOn) {
+            label.textContent = 'AUTOPILOT';
+            label.style.color = '#00e676';
+            track.style.background = 'rgba(0,230,118,0.2)';
+            track.style.borderColor = '#00e676';
+            thumb.style.background  = '#00e676';
+            thumb.style.transform   = 'translateX(22px)';
+            s1.disabled = true;  s1.style.opacity = '0.3';
+            s2.disabled = true;  s2.style.opacity = '0.3';
+        } else {
+            label.textContent = 'MANUAL';
+            label.style.color = '#6b7280';
+            track.style.background = 'rgba(0,220,255,0.1)';
+            track.style.borderColor = 'rgba(0,220,255,0.3)';
+            thumb.style.background  = '#6b7280';
+            thumb.style.transform   = 'translateX(0)';
+            s1.disabled = false; s1.style.opacity = '1';
+            s2.disabled = false; s2.style.opacity = '1';
+            sendMotors(0, 0);   // stop when switching back to manual
+        }
+    });
+
+    /* ── LIVE CLOCK ── */
+    setInterval(() => {
+        const el = document.getElementById('camTime');
+        if (el) el.innerText = new Date().toTimeString().slice(0,8);
+    }, 1000);
+
+    /* ── DATA UPDATE (identical to original) ── */
+    function updateDashboard(data) {
+        if(!data) return;
+        document.getElementById('turbidity').innerText = data.turbidity;
+        document.getElementById('temp').innerText = data.temperature + "°";
+        document.getElementById('oilToast').style.display = data.oil ? "block" : "none";
+        if(data.lat && data.lon) {
+            lastLat = data.lat; lastLon = data.lon;
+            map.panTo([data.lat, data.lon]);
+            marker.setLatLng([data.lat, data.lon]);
+            if (markerFull) {
+                mapFull.panTo([data.lat, data.lon]);
+                markerFull.setLatLng([data.lat, data.lon]);
+            }
+            document.getElementById('mapLat').innerText = data.lat.toFixed(5);
+            document.getElementById('mapLng').innerText = data.lon.toFixed(5);
+        }
+    }
+
+    setInterval(() => {
+        fetch(`/status/${BOAT_ID}`).then(r => r.json()).then(updateDashboard).catch(()=>{});
+    }, 1000);
+
+    // ══════════════════════════════════════════════════
+    //  DETECTION ENGINE
+    //  Polls /detect/<boat_id> every 400ms
+    //  Draws bounding boxes on both canvas overlays
+    // ══════════════════════════════════════════════════
+
+    // ══════════════════════════════════════════════════════════
+    //  NAVIGATION ENGINE — PID steering + distance zones
+    //
+    //  Zone thresholds (fraction of frame area):
+    //    FAR    < 5%   → full speed ahead
+    //    MID    5-15%  → approach speed
+    //    NEAR   15-30% → slow down
+    //    CLOSE  30-40% → creep
+    //    COLLECT >40%  → stop + collect
+    //
+    //  Steering: PID on horizontal offset of target centre
+    //    error = cx of target normalised to -1..+1
+    //    left  motor = base - PID_output
+    //    right motor = base + PID_output
+    // ══════════════════════════════════════════════════════════
+
+    const ZONE_FAR=0.05, ZONE_MID=0.15, ZONE_NEAR=0.30, ZONE_COLLECT=0.40;
+    const SPEED_MAX=90, SPEED_APPROACH=70, SPEED_SLOW=40, SPEED_CREEP=15;
+    const DEADZONE = 0.06;   // ignore tiny offsets < 6% of frame width
+
+    // PID state
+    let pidIntegral=0, pidPrevErr=0, pidLastT=null;
+    const PID_KP=1.5, PID_KI=0.03, PID_KD=0.10, PID_LIMIT=50;
+
+    function pidUpdate(err) {
+        const now = performance.now() / 1000;
+        const dt  = pidLastT ? Math.max(now - pidLastT, 0.001) : 0.033;
+        pidLastT  = now;
+        pidIntegral = Math.max(-30, Math.min(30, pidIntegral + err * dt));
+        const deriv = (err - pidPrevErr) / dt;
+        pidPrevErr  = err;
+        return Math.max(-PID_LIMIT, Math.min(PID_LIMIT,
+            PID_KP*err + PID_KI*pidIntegral + PID_KD*deriv));
+    }
+    function pidReset() { pidIntegral=0; pidPrevErr=0; pidLastT=null; }
+
+    function getZone(af) {
+        if(af < ZONE_FAR)     return "FAR";
+        if(af < ZONE_MID)     return "MID";
+        if(af < ZONE_NEAR)    return "NEAR";
+        if(af < ZONE_COLLECT) return "CLOSE";
+        return "COLLECT";
+    }
+
+    function computeMotors(t, fw, fh) {
+        if (!t) { pidReset(); return { left:0, right:0 }; }
+
+        const af   = ((t.x2-t.x1) * (t.y2-t.y1)) / (fw * fh);
+        const zone = getZone(af);
+
+        // Base speed from distance zone
+        const baseSpeed = {
+            COLLECT: 0,
+            CLOSE:   SPEED_CREEP,
+            NEAR:    SPEED_SLOW,
+            MID:     SPEED_APPROACH,
+            FAR:     SPEED_MAX,
+        }[zone];
+
+        // Horizontal error: -1 (full left) to +1 (full right)
+        const cx = ((t.x1 + t.x2) / 2 / fw) * 2 - 1;
+        let err = Math.abs(cx) < DEADZONE ? (pidReset(), 0) : cx;
+        const steer = pidUpdate(err);
+
+        return {
+            left:  Math.round(Math.max(0, Math.min(SPEED_MAX, baseSpeed - steer))),
+            right: Math.round(Math.max(0, Math.min(SPEED_MAX, baseSpeed + steer))),
+            zone, af, cx, steer
+        };
+    }
+
+    let detTargets = [], detMotorCmd = {left:0,right:0}, detState = "IDLE";
+    let scanY = 0, collecting = false;
+
+    // Zone pill colours
+    const ZONE_COLORS = {
+        FAR:'#00dcff', MID:'#00dcff', NEAR:'#ff9100',
+        CLOSE:'#ff2756', COLLECT:'#00e676', IDLE:'#6b7280'
+    };
+    const STATE_COLORS = {
+        IDLE:'#6b7280', APPROACHING:'#00dcff',
+        SLOWING:'#ff9100', COLLECTING:'#00e676'
+    };
+
+    function updateZonePill(zone) {
+        const pill = document.getElementById('zonePill');
+        if (!pill) return;
+        const col = ZONE_COLORS[zone] || '#6b7280';
+        pill.textContent = zone;
+        pill.style.color       = col;
+        pill.style.borderColor = col;
+        pill.style.background  = col.replace(')',',0.12)').replace('rgb','rgba').replace('#',
+            'rgba('+parseInt(col.slice(1,3),16)+','+parseInt(col.slice(3,5),16)+','+parseInt(col.slice(5,7),16)+',0.12)');
+    }
+
+    async function pollDetection() {
+        try {
+            const r = await fetch(`/detect/${BOAT_ID}`);
+            if (!r.ok) return;
+            const data = await r.json();
+            const fw = data.frame_w || 640, fh = data.frame_h || 480;
+
+            detTargets = data.targets || [];
+            const pri  = detTargets[0] || null;
+            detMotorCmd = computeMotors(pri, fw, fh);
+
+            // Determine boat state
+            if (!pri) {
+                detState = "IDLE";
+                updateZonePill("IDLE");
+            } else {
+                const z = detMotorCmd.zone || getZone(detMotorCmd.af || 0);
+                detState = z==="COLLECT"?"COLLECTING" : (z==="CLOSE"||z==="NEAR")?"SLOWING":"APPROACHING";
+                updateZonePill(z);
+
+                // Trigger collect when close enough
+                if (z === "COLLECT" && !collecting) {
+                    collecting = true;
+                    fetch("/collect", {method:"POST", headers:{"Content-Type":"application/json"},
+                        body: JSON.stringify({boat: BOAT_ID})}).catch(()=>{});
+                    setTimeout(() => collecting = false, 4000);
+                }
+            }
+
+            // ── Update detection sidebar ──────────────────────
+            const dsState = document.getElementById('ds-state');
+            if (dsState) {
+                dsState.textContent = detState;
+                dsState.style.color = STATE_COLORS[detState] || '#6b7280';
+            }
+            const setEl = (id, val) => { const e=document.getElementById(id); if(e) e.textContent=val; };
+            setEl('ds-targets', detTargets.length);
+            setEl('ds-primary', pri ? pri.classname.replace(/_/g,' ').toUpperCase() : '—');
+            setEl('ds-zone',    pri ? (detMotorCmd.zone||'—') : '—');
+            setEl('ds-conf',    pri ? Math.round(pri.confidence*100)+'%' : '—');
+            setEl('ds-left',    detMotorCmd.left  + '%');
+            setEl('ds-right',   detMotorCmd.right + '%');
+            setEl('detStateBar', detTargets.length > 0
+                ? detState + ' — ' + detTargets.length + ' TARGET(S)' : 'SCANNING...');
+
+            // ── Update status badges ──────────────────────────
+            const badge  = document.getElementById('camStatusBadge');
+            const tbadge = document.getElementById('targetCountBadge');
+            if (badge)  badge.textContent  = detTargets.length > 0 ? 'DETECTION ACTIVE' : 'SCANNING...';
+            if (tbadge) {
+                tbadge.textContent  = detTargets.length + ' TARGET' + (detTargets.length!==1?'S':'');
+                tbadge.style.color  = detTargets.length > 0 ? '#00e676' : '#6b7280';
+            }
+
+            // ── Drive motors if autopilot is ON ───────────────
+            if (autopilotOn) {
+                sendMotors(detMotorCmd.left, detMotorCmd.right);
+            }
+
+        } catch(e) { /* server not ready */ }
+    }
+    setInterval(pollDetection, 300);   // 300ms = ~3 detections/sec
+
+    // ── Canvas draw loop (requestAnimationFrame) ──────────────
+    function drawCanvas(canvasId, imgId){
+        const canvas=document.getElementById(canvasId);
+        if(!canvas) return;
+        const img=document.getElementById(imgId);
+        const rect=canvas.getBoundingClientRect();
+        if(!rect.width) return;
+        if(canvas.width!==Math.round(rect.width))  canvas.width=Math.round(rect.width);
+        if(canvas.height!==Math.round(rect.height))canvas.height=Math.round(rect.height);
+
+        const ctx=canvas.getContext('2d');
+        const W=canvas.width, H=canvas.height;
+        ctx.clearRect(0,0,W,H);
+
+        // Animated scan line
+        scanY=(scanY+1.2)%H;
+        const sg=ctx.createLinearGradient(0,scanY-12,0,scanY+12);
+        sg.addColorStop(0,'rgba(0,220,255,0)');
+        sg.addColorStop(0.5,'rgba(0,220,255,0.06)');
+        sg.addColorStop(1,'rgba(0,220,255,0)');
+        ctx.fillStyle=sg; ctx.fillRect(0,scanY-12,W,24);
+        ctx.strokeStyle='rgba(0,220,255,0.10)';
+        ctx.lineWidth=1;
+        ctx.beginPath();ctx.moveTo(0,scanY);ctx.lineTo(W,scanY);ctx.stroke();
+
+        // Centre reticle
+        const rx=W/2,ry=H/2,rs=18;
+        ctx.strokeStyle='rgba(0,255,200,0.35)';ctx.lineWidth=1;ctx.setLineDash([]);
+        ctx.beginPath();ctx.arc(rx,ry,rs,0,Math.PI*2);ctx.stroke();
+        ctx.beginPath();ctx.moveTo(rx-rs-5,ry);ctx.lineTo(rx+rs+5,ry);ctx.stroke();
+        ctx.beginPath();ctx.moveTo(rx,ry-rs-5);ctx.lineTo(rx,ry+rs+5);ctx.stroke();
+
+        if(!detTargets.length) return;
+
+        // Get frame dimensions from last detection response
+        // Use natural image size as proxy for detection frame size
+        const natW=(img&&img.naturalWidth)||640;
+        const natH=(img&&img.naturalHeight)||480;
+        const sx=W/natW, sy=H/natH;
+
+        detTargets.forEach((t,i)=>{
+            const x1=t.x1*sx, y1=t.y1*sy, x2=t.x2*sx, y2=t.y2*sy;
+            const bw=x2-x1, bh=y2-y1;
+            const isPri=i===0;
+            const col=isPri?'#00e676':'rgba(0,220,255,0.7)';
+
+            ctx.save();
+            if(isPri){ctx.shadowColor='#00e676';ctx.shadowBlur=12;}
+            ctx.strokeStyle=col;ctx.lineWidth=isPri?2.5:1.5;
+
+            // Corner brackets
+            const cs=Math.min(bw,bh)*0.22;
+            [[x1,y1,1,1],[x2,y1,-1,1],[x1,y2,1,-1],[x2,y2,-1,-1]].forEach(([cx,cy,dx,dy])=>{
+                ctx.beginPath();
+                ctx.moveTo(cx+dx*cs,cy);ctx.lineTo(cx,cy);ctx.lineTo(cx,cy+dy*cs);
+                ctx.stroke();
+            });
+
+            // Centre dot on primary
+            if(isPri){
+                const mx=(x1+x2)/2,my=(y1+y2)/2;
+                ctx.beginPath();ctx.arc(mx,my,4,0,Math.PI*2);
+                ctx.fillStyle='#00e676';ctx.shadowBlur=0;ctx.fill();
+            }
+
+            // Label
+            const af=((t.x2-t.x1)*(t.y2-t.y1))/(natW*natH);
+            const label=t.classname.replace(/_/g,' ').toUpperCase()+' '+Math.round(t.confidence*100)+'% ['+getZone(af)+']';
+            ctx.shadowBlur=0;
+            ctx.font='bold 10px "Share Tech Mono",monospace';
+            const tw=ctx.measureText(label).width;
+            const tagH=16, tagY=y1>tagH+4?y1-tagH-2:y2+2;
+            ctx.fillStyle=isPri?'rgba(0,210,100,0.92)':'rgba(0,80,120,0.85)';
+            ctx.fillRect(x1,tagY,tw+10,tagH);
+            ctx.fillStyle='#000';
+            ctx.fillText(label,x1+5,tagY+tagH-3);
+            ctx.restore();
+        });
+    }
+
+    function animLoop(){
+        drawCanvas('detectionCanvas','camFeedDash');
+        drawCanvas('detectionCanvasFull','camFeedFull');
+        requestAnimationFrame(animLoop);
+    }
+    requestAnimationFrame(animLoop);
+
+    // Camera feed status monitoring
+    window.addEventListener('load',()=>{
+        const imgs=[
+            document.getElementById('camFeedDash'),
+            document.getElementById('camFeedFull')
+        ];
+        imgs.forEach(img=>{
+            if(!img) return;
+            img.onload=()=>{
+                const b=document.getElementById('camStatusBadge');
+                if(b){b.textContent='CAM LIVE';b.style.color='#00e676';}
+            };
+        });
+    });
+
+</script>
+</body>
+</html>
